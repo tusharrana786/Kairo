@@ -11,7 +11,9 @@ def lock_workflow(connection, workflow_id: UUID) -> None:
     )
 
 
-def claim_task(workflow_id: UUID, task_key: str, task_type: str) -> dict | None:
+def claim_task(
+    workflow_id: UUID, task_key: str, task_type: str, *, expected_attempt: int | None = None
+) -> dict | None:
     with connect() as connection:
         # All transitions in one workflow serialize on this row. Handlers run
         # outside the transaction, so sibling tasks can execute concurrently.
@@ -23,8 +25,9 @@ def claim_task(workflow_id: UUID, task_key: str, task_type: str) -> dict | None:
                        + least(timeout_seconds, %s) * interval '1 second'
                WHERE workflow_id = %s AND task_key = %s AND task_type = %s AND status = 'ready'
                  AND available_at <= statement_timestamp()
+                 AND (%s::integer IS NULL OR attempt + 1 = %s)
                RETURNING input, attempt, timeout_seconds""",
-            (LEASE_SECONDS, workflow_id, task_key, task_type),
+            (LEASE_SECONDS, workflow_id, task_key, task_type, expected_attempt, expected_attempt),
         ).fetchone()
         if task is not None:
             connection.execute(
@@ -70,7 +73,12 @@ def recover_expired_tasks() -> int:
     recovered = 0
     for task in expired:
         with connect() as connection:
-            lock_workflow(connection, task["workflow_id"])
+            workflow = connection.execute(
+                "SELECT id FROM workflow_executions WHERE id = %s FOR UPDATE SKIP LOCKED",
+                (task["workflow_id"],),
+            ).fetchone()
+            if workflow is None:
+                continue
             recovered += settle_attempt(
                 connection, task["workflow_id"], task["task_key"], task["attempt"], None
             )
@@ -100,8 +108,7 @@ def settle_attempt(connection, workflow_id: UUID, task_key: str, attempt: int,
         status = "ready"
     connection.execute(
         """UPDATE task_executions SET status = %s, lease_until = NULL, deadline = NULL,
-               available_at = statement_timestamp() + %s * interval '1 second',
-               redis_dispatch_after = '-infinity'
+               available_at = statement_timestamp() + %s * interval '1 second'
            WHERE workflow_id = %s AND task_key = %s""",
         (status, delay, workflow_id, task_key),
     )

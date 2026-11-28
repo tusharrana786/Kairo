@@ -47,16 +47,17 @@ def execute_next(
     task_type = queue.removeprefix(queue_key(""))
     try:
         payload = json.loads(member)
-        if not isinstance(payload, list) or len(payload) != 2 or not all(
-            isinstance(value, str) for value in payload
-        ):
-            raise ValueError("Expected a workflow ID and task key")
-        raw_id, task_key = payload
+        if not isinstance(payload, list) or len(payload) != 3:
+            raise ValueError("Expected a workflow ID, task key, and attempt number")
+        raw_id, task_key, expected_attempt = payload
+        if (not isinstance(raw_id, str) or not isinstance(task_key, str)
+                or type(expected_attempt) is not int or not 1 <= expected_attempt <= 20):
+            raise ValueError("Invalid task delivery fields")
         workflow_id = UUID(raw_id)
     except ValueError:
         logger.warning("Discarding malformed task delivery from %s", queue)
         return False
-    task = claim_task(workflow_id, task_key, task_type)
+    task = claim_task(workflow_id, task_key, task_type, expected_attempt=expected_attempt)
     if task is None:
         return False
     attempt = task["attempt"]

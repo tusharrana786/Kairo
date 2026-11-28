@@ -13,7 +13,7 @@ The user chose Python for the engine and React for the frontend and dashboard. P
 | [engine/store.py](engine/store.py) | Psycopg connection using `DATABASE_URL`, schema bootstrap, atomic inserts, and execution readback. |
 | [engine/schema.sql](engine/schema.sql) | PostgreSQL schema and repeatable dispatch migration. |
 | [engine/execution.py](engine/execution.py) | Atomic claims, task completion, dependency transitions, and workflow status updates. |
-| [engine/scheduler.py](engine/scheduler.py) | Batches and republishes ready tasks in Redis. |
+| [engine/scheduler.py](engine/scheduler.py) | Relays due outbox rows to Redis with concurrent scheduler locking. |
 | [engine/worker.py](engine/worker.py) | Redis registration and delivery, handler loading, and task execution. |
 | [compose.yaml](compose.yaml) | Local PostgreSQL and Redis services. |
 | [tests/test_graph.py](tests/test_graph.py) | Branch and join validation, input order independence, initial states, and invalid graph cases. |
@@ -27,7 +27,7 @@ The user chose Python for the engine and React for the frontend and dashboard. P
 - Submission writes the workflow, tasks, and edges on one connection. The connection context commits on success and rolls back on error. The API returns HTTP 201 after that transaction exits.
 - `GET /workflows/{workflow_id}` returns a graph snapshot in a single query. Task keys and dependency keys are sorted for readback. A valid UUID with no matching execution returns HTTP 404.
 - Claim and completion transactions lock the workflow row before writing task state. This prevents concurrent parent completions from missing a join. Handlers execute outside those transactions.
-- PostgreSQL is the durable record of execution state. A delivery can be published more than once. The scheduler revisits ready rows after the dispatch interval, and only a conditional PostgreSQL claim changes a ready task to running.
+- PostgreSQL atomically maintains one outbox row per ready task. Concurrent schedulers skip locked outbox rows. The relay republishes until the task is claimed, and the delivery's attempt number fences stale messages.
 - A failed task leaves its descendants blocked. Other branches can run until the workflow reaches its terminal state.
 
 ## Verification to pick up
@@ -38,4 +38,4 @@ The user chose Python for the engine and React for the frontend and dashboard. P
 
 ## Next development milestone
 
-Phase 3 adds durable attempts, retry backoff, timeouts, leased claims, and crash recovery. Attempt numbers fence completion and renewal, and the scheduler recovers expired claims. The worker passes a `TaskContext` to each handler with a stable idempotency key for deduplicating external writes. Phase 4 adds checkpoints within tasks.
+Phase 5 adds the React dashboard for execution lists, graph status, and attempt history.

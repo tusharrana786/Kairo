@@ -10,8 +10,6 @@ Submit a workflow over HTTP and retrieve its execution graph by UUID. A submissi
 
 The scheduler publishes ready tasks to Redis queues by task type, including ready tasks from Phase 1. Workers register their supported types in Redis with expiring presence records and claim matching tasks atomically in PostgreSQL. Each worker runs one task at a time, so multiple workers can run independent tasks concurrently. A child becomes ready after every parent succeeds.
 
-The scheduler republishes still-ready tasks after five seconds, which recovers deliveries lost before a claim. PostgreSQL claims prevent duplicate deliveries from starting another attempt while the current attempt holds its lease.
-
 ## Phase 3
 
 Each task accepts `max_attempts` (default 3, including the initial attempt) and `timeout_seconds` (default 300 per attempt). Handler exceptions, timeouts, and lost leases consume an attempt and retry after 1, 2, 4 seconds and so on, capped at 60 seconds. During backoff the task is `ready` and its `available_at` gives the earliest claim time. The workflow read endpoint includes each attempt's timestamps and outcome.
@@ -21,6 +19,14 @@ Workers renew their 30-second leases every 10 seconds, up to the attempt deadlin
 Handlers run with at-least-once semantics across retries. A timed-out Python handler can continue executing while a retry starts. For external writes, pass `context.idempotency_key` to a destination that performs atomic deduplication. The key is stable across attempts of the same task and unique across workflow executions and task keys.
 
 For an existing Phase 2 deployment, stop old workers and schedulers before running `python -m engine.store`. The migration makes previously running tasks eligible for a new claim and preserves committed successes.
+
+## Phase 4
+
+PostgreSQL records a transactional outbox entry when a root task is submitted, a join becomes ready, or a retry is scheduled. A claim removes its entry and records the new attempt in the same transaction. Completions serialize per workflow so simultaneous parent completions make a join ready exactly once.
+
+Concurrent schedulers lock due outbox rows with `FOR UPDATE SKIP LOCKED` and publish them to Redis. If a publish fails or its acknowledgment is lost, the database transaction rolls back and the entry is eligible for another relay. After a successful publish, any still-unclaimed entry becomes eligible again in five seconds, covering a worker crash after popping a message. Each delivery identifies a specific attempt, so a replay cannot claim a later retry.
+
+To upgrade an existing deployment, stop old schedulers and workers and run `python -m engine.store` before starting the updated processes. The migration backfills ready tasks, including those in retry backoff. Updated workers discard legacy messages and the outbox supplies replacement deliveries.
 
 ## Run locally
 
@@ -91,7 +97,7 @@ Graph tests run without services. Set `TEST_DATABASE_URL` to a dedicated Postgre
 | 1 · Weeks 1–2 | DAG validation, execution schemas, atomic submission, and readback | A graph survives an API restart, and a failed write leaves no partial execution. |
 | 2 | Redis scheduling, Python workers, and dependency transitions | Independent tasks can run concurrently, and a join becomes runnable after all prerequisites succeed. |
 | 3 | Attempt history, retries, timeouts, leases, task idempotency, and crash recovery | A replacement worker retries interrupted tasks and preserves committed progress. |
-| 4 | Checkpoint-based resume | A replacement worker can resume within a task from a persisted checkpoint. |
+| 4 | Transactional outbox, atomic transitions, and concurrent schedulers | Concurrent schedulers recover unclaimed deliveries, and duplicate or stale messages cannot claim an attempt twice. |
 | 5 | React dashboard for execution lists, graph status, and history | A user can follow a workflow and inspect task attempts and failures. |
 
 
