@@ -10,9 +10,17 @@ Submit a workflow over HTTP and retrieve its execution graph by UUID. A submissi
 
 The scheduler publishes ready tasks to Redis queues by task type, including ready tasks from Phase 1. Workers register their supported types in Redis with expiring presence records and claim matching tasks atomically in PostgreSQL. Each worker runs one task at a time, so multiple workers can run independent tasks concurrently. A child becomes ready after every parent succeeds.
 
-When a handler raises an exception, the task fails and its descendants stay blocked. Independent branches can finish, and the workflow becomes `failed` once no tasks are ready or running. A workflow becomes `succeeded` when all tasks succeed.
+The scheduler republishes still-ready tasks after five seconds, which recovers deliveries lost before a claim. PostgreSQL claims prevent duplicate deliveries from starting another attempt while the current attempt holds its lease.
 
-The scheduler republishes still-ready tasks after five seconds, which recovers deliveries lost before a claim. Duplicate deliveries cannot claim a task twice. If a worker exits after claiming a task, it can remain `running` until worker recovery is implemented in Phase 4.
+## Phase 3
+
+Each task accepts `max_attempts` (default 3, including the initial attempt) and `timeout_seconds` (default 300 per attempt). Handler exceptions, timeouts, and lost leases consume an attempt and retry after 1, 2, 4 seconds and so on, capped at 60 seconds. During backoff the task is `ready` and its `available_at` gives the earliest claim time. The workflow read endpoint includes each attempt's timestamps and outcome.
+
+Workers renew their 30-second leases every 10 seconds, up to the attempt deadline. The scheduler recovers expired tasks on each poll. A replacement worker can claim a retry after its backoff. Committed successes and dependency transitions survive a worker crash, and completions from superseded attempts are ignored. When a task exhausts its attempts, it becomes `failed`, its descendants stay blocked, and independent branches can finish before the workflow becomes `failed`.
+
+Handlers run with at-least-once semantics across retries. A timed-out Python handler can continue executing while a retry starts. For external writes, pass `context.idempotency_key` to a destination that performs atomic deduplication. The key is stable across attempts of the same task and unique across workflow executions and task keys.
+
+For an existing Phase 2 deployment, stop old workers and schedulers before running `python -m engine.store`. The migration makes previously running tasks eligible for a new claim and preserves committed successes.
 
 ## Run locally
 
@@ -39,7 +47,7 @@ Start the scheduler in another terminal and a worker in each of two more termina
 .\.venv\Scripts\python.exe -m engine.worker
 ```
 
-The default worker handles `noop`. To run application tasks, pass `--handlers your_module`. The module must export a `HANDLERS` dictionary mapping task types to synchronous callables that accept the task's JSON input. A normal return marks the task successful.
+The default worker handles `noop`. To run application tasks, pass `--handlers your_module`. The module must export a `HANDLERS` dictionary mapping task types to synchronous callables with the signature `handler(task_input, context)`. `task_input` is the task's JSON input. `context` is an `engine.task_context.TaskContext` with `workflow_id`, `task_key`, `attempt` (starting at 1), and `idempotency_key`. A normal return marks the task successful if the attempt still holds its lease. Existing one-argument handlers must add a second parameter, even if they only use the input.
 
 ## Submit and inspect a workflow
 
@@ -82,6 +90,11 @@ Graph tests run without services. Set `TEST_DATABASE_URL` to a dedicated Postgre
 | --- | --- | --- |
 | 1 · Weeks 1–2 | DAG validation, execution schemas, atomic submission, and readback | A graph survives an API restart, and a failed write leaves no partial execution. |
 | 2 | Redis scheduling, Python workers, and dependency transitions | Independent tasks can run concurrently, and a join becomes runnable after all prerequisites succeed. |
-| 3 | Attempt history, retries, timeouts, task idempotency, and dead-letter handling | Transient failures retry, duplicate delivery is safe, and exhausted attempts can be inspected. |
-| 4 | Worker leases, crash recovery, and checkpoint-based resume | A replacement worker can resume from durable progress after a crash. |
+| 3 | Attempt history, retries, timeouts, leases, task idempotency, and crash recovery | A replacement worker retries interrupted tasks and preserves committed progress. |
+| 4 | Checkpoint-based resume | A replacement worker can resume within a task from a persisted checkpoint. |
 | 5 | React dashboard for execution lists, graph status, and history | A user can follow a workflow and inspect task attempts and failures. |
+
+
+
+
+

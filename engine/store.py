@@ -28,9 +28,11 @@ def submit_workflow(name: str, tasks: list[Task]) -> UUID:
             (workflow_id, name),
         )
         cursor.executemany(
-            """INSERT INTO task_executions (workflow_id, task_key, task_type, input, status)
-               VALUES (%s, %s, %s, %s, %s)""",
-            [(workflow_id, task.key, task.type, Jsonb(task.input), task.initial_status)
+            """INSERT INTO task_executions
+                   (workflow_id, task_key, task_type, input, status, max_attempts, timeout_seconds)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            [(workflow_id, task.key, task.type, Jsonb(task.input), task.initial_status,
+              task.max_attempts, task.timeout_seconds)
              for task in tasks],
         )
         cursor.executemany(
@@ -47,7 +49,17 @@ def get_workflow(workflow_id: UUID) -> dict | None:
             """SELECT w.*, COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
                        'key', t.task_key, 'type', t.task_type, 'status', t.status,
-                       'input', t.input, 'depends_on', ARRAY(
+                       'input', t.input, 'max_attempts', t.max_attempts,
+                       'timeout_seconds', t.timeout_seconds, 'available_at', t.available_at,
+                       'attempts', COALESCE((
+                           SELECT jsonb_agg(jsonb_build_object(
+                               'number', a.attempt, 'started_at', a.started_at,
+                               'finished_at', a.finished_at, 'outcome', a.outcome
+                           ) ORDER BY a.attempt)
+                           FROM task_attempts a
+                           WHERE (a.workflow_id, a.task_key) = (t.workflow_id, t.task_key)
+                       ), '[]'::jsonb),
+                       'depends_on', ARRAY(
                            SELECT d.depends_on FROM task_dependencies d
                            WHERE d.workflow_id = t.workflow_id AND d.task_key = t.task_key
                            ORDER BY d.depends_on

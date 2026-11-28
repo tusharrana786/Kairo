@@ -7,17 +7,20 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 from .dispatch import connect_redis, queue_key
+from .execution import recover_expired_tasks
 from .store import connect
 
 logger = logging.getLogger(__name__)
 
 
 def dispatch_ready(redis: Redis) -> int:
+    recover_expired_tasks()
     with connect() as connection:
         tasks = connection.execute(
             """WITH due AS (
                    SELECT workflow_id, task_key FROM task_executions
                    WHERE status = 'ready' AND redis_dispatch_after <= now()
+                     AND available_at <= now()
                    ORDER BY redis_dispatch_after, workflow_id, task_key
                    LIMIT 100 FOR UPDATE SKIP LOCKED
                )

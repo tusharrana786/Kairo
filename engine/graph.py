@@ -12,6 +12,8 @@ class Task:
     type: str
     depends_on: tuple[str, ...] = ()
     input: object = field(default_factory=dict)
+    max_attempts: int = 3
+    timeout_seconds: int = 300
 
     @property
     def initial_status(self) -> str:
@@ -25,6 +27,8 @@ def validate_graph(tasks: list[Task]) -> None:
     children: dict[str, list[str]] = {}
     remaining = {}
     for task in tasks:
+        if not 1 <= task.max_attempts <= 20 or not 1 <= task.timeout_seconds <= 86400:
+            raise InvalidGraph("Task limits: 1–20 attempts and 1–86400 timeout seconds")
         if task.key in children:
             raise InvalidGraph(f"Duplicate task key: {task.key}")
         children[task.key] = []

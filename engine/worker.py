@@ -13,14 +13,15 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 from .dispatch import connect_redis, queue_key
-from .execution import claim_task, finish_task
+from .execution import LEASE_SECONDS, claim_task, finish_task, renew_lease
+from .task_context import TaskContext
 
 logger = logging.getLogger(__name__)
-Handler = Callable[[object], None]
+Handler = Callable[[object, TaskContext], None]
 REGISTRATION_TTL = 30
 
 
-def noop(task_input: object) -> None:
+def noop(task_input: object, context: TaskContext) -> None:
     pass
 
 
@@ -58,19 +59,43 @@ def execute_next(
     task = claim_task(workflow_id, task_key, task_type)
     if task is None:
         return False
-    try:
-        handlers[task_type](task["input"])
-    except Exception:
-        logger.exception("Task %s/%s failed", workflow_id, task_key)
-        succeeded = False
-    else:
-        succeeded = True
+    attempt = task["attempt"]
+    context = TaskContext(workflow_id, task_key, attempt)
+    deadline = time.monotonic() + task["timeout_seconds"]
+    completed = Event()
+    succeeded = False
+
+    def run_handler() -> None:
+        nonlocal succeeded
+        try:
+            handlers[task_type](task["input"], context)
+            succeeded = True
+        except Exception:
+            logger.exception("Task %s/%s attempt %s failed", workflow_id, task_key, attempt)
+        finally:
+            completed.set()
+
+    Thread(target=run_handler, daemon=True).start()
+    while not completed.wait(max(0, min(LEASE_SECONDS / 3, deadline - time.monotonic()))):
+        if time.monotonic() >= deadline:
+            # The scheduler records the timeout once the database lease expires.
+            return True
+        try:
+            if not renew_lease(workflow_id, task_key, attempt):
+                return True
+        except psycopg.OperationalError:
+            logger.exception("Could not renew lease for %s/%s", workflow_id, task_key)
+            return True
+
+    # The database clock decides whether the attempt is still eligible to commit.
     while True:
         try:
-            finish_task(workflow_id, task_key, succeeded=succeeded)
+            finish_task(workflow_id, task_key, attempt=attempt, succeeded=succeeded)
             return True
         except psycopg.OperationalError:
             logger.exception("Could not record completion for %s/%s", workflow_id, task_key)
+            if time.monotonic() >= deadline:
+                return True
             time.sleep(1)
 
 

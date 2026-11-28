@@ -38,4 +38,4 @@ The user chose Python for the engine and React for the frontend and dashboard. P
 
 ## Next development milestone
 
-Phase 3 adds attempt records, retries and timeouts, task idempotency, and dead-letter handling. Phase 4 adds worker leases and checkpoints. A worker process that exits after claiming a task can currently leave it running. Add list and history APIs when the React dashboard needs them.
+Phase 3 adds durable attempts, retry backoff, timeouts, leased claims, and crash recovery. Attempt numbers fence completion and renewal, and the scheduler recovers expired claims. The worker passes a `TaskContext` to each handler with a stable idempotency key for deduplicating external writes. Phase 4 adds checkpoints within tasks.

@@ -28,6 +28,8 @@ class TaskSpec(BaseModel):
     type: Label
     depends_on: list[Label] = Field(default_factory=list)
     input: JsonValue = Field(default_factory=dict)
+    max_attempts: int = Field(default=3, ge=1, le=20)
+    timeout_seconds: int = Field(default=300, ge=1, le=86400)
 
 class WorkflowSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -40,8 +42,17 @@ class SubmittedWorkflow(BaseModel):
     status: Literal["pending"] = "pending"
 
 
+class TaskAttempt(BaseModel):
+    number: int
+    started_at: datetime
+    finished_at: datetime | None
+    outcome: Literal["succeeded", "failed", "timed_out", "lease_expired"] | None
+
+
 class TaskExecution(TaskSpec):
     status: TaskStatus
+    available_at: datetime
+    attempts: list[TaskAttempt]
 
 
 class WorkflowExecution(BaseModel):
@@ -57,7 +68,11 @@ app = FastAPI(title="Durable Workflow Engine")
 
 @app.post("/workflows", response_model=SubmittedWorkflow, status_code=201)
 def submit(spec: WorkflowSpec) -> SubmittedWorkflow:
-    tasks = [Task(task.key, task.type, tuple(task.depends_on), task.input) for task in spec.tasks]
+    tasks = [
+        Task(task.key, task.type, tuple(task.depends_on), task.input,
+             task.max_attempts, task.timeout_seconds)
+        for task in spec.tasks
+    ]
     try:
         return SubmittedWorkflow(id=submit_workflow(spec.name, tasks))
     except InvalidGraph as error:
