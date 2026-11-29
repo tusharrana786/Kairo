@@ -1,0 +1,119 @@
+[
+    {
+        "scenario":  "closed-loop HTTP, four noop tasks per workflow",
+        "run_id":  "7817ec2f-246e-4587-9e7d-f2ec6047503c",
+        "requested_workflows":  100,
+        "client_concurrency":  8,
+        "worker_count":  2,
+        "poll_interval_seconds":  0.2,
+        "per_workflow_timeout_seconds":  90,
+        "elapsed_seconds":  25.083,
+        "accepted_workflows":  100,
+        "succeeded_workflows":  100,
+        "successful_workflows_per_second":  3.987,
+        "successful_tasks_per_second":  15.947,
+        "submission_latency_ms":  {
+                                      "p50":  61.629,
+                                      "p95":  196.969,
+                                      "p99":  252.126,
+                                      "p100":  368.845
+                                  },
+        "observed_completion_latency_ms":  {
+                                               "p50":  1900.92,
+                                               "p95":  2623.528,
+                                               "p99":  2892.16,
+                                               "p100":  2911.609
+                                           },
+        "durable_execution_latency_ms":  {
+                                             "p50":  1697.391,
+                                             "p95":  2416.163,
+                                             "p99":  2654.981,
+                                             "p100":  2662.59
+                                         },
+        "errors_by_type":  {
+
+                           },
+        "first_errors":  [
+
+                         ],
+        "passed":  true
+    },
+    {
+        "scenario":  "closed-loop HTTP, four noop tasks per workflow",
+        "run_id":  "0405f073-fe27-4693-bac9-a45fde6882c1",
+        "requested_workflows":  100,
+        "client_concurrency":  8,
+        "worker_count":  2,
+        "poll_interval_seconds":  0.2,
+        "per_workflow_timeout_seconds":  90,
+        "elapsed_seconds":  23.936,
+        "accepted_workflows":  100,
+        "succeeded_workflows":  100,
+        "successful_workflows_per_second":  4.178,
+        "successful_tasks_per_second":  16.711,
+        "submission_latency_ms":  {
+                                      "p50":  61.608,
+                                      "p95":  193.532,
+                                      "p99":  218.859,
+                                      "p100":  222.393
+                                  },
+        "observed_completion_latency_ms":  {
+                                               "p50":  1798.336,
+                                               "p95":  2283.068,
+                                               "p99":  2502.931,
+                                               "p100":  2810.207
+                                           },
+        "durable_execution_latency_ms":  {
+                                             "p50":  1593.521,
+                                             "p95":  2136.962,
+                                             "p99":  2388.218,
+                                             "p100":  2639.949
+                                         },
+        "errors_by_type":  {
+
+                           },
+        "first_errors":  [
+
+                         ],
+        "passed":  true
+    },
+    {
+        "scenario":  "closed-loop HTTP, four noop tasks per workflow",
+        "run_id":  "a96401a9-7e34-49b5-a35b-bc5f36ad2592",
+        "requested_workflows":  100,
+        "client_concurrency":  8,
+        "worker_count":  2,
+        "poll_interval_seconds":  0.2,
+        "per_workflow_timeout_seconds":  90,
+        "elapsed_seconds":  24.562,
+        "accepted_workflows":  100,
+        "succeeded_workflows":  100,
+        "successful_workflows_per_second":  4.071,
+        "successful_tasks_per_second":  16.286,
+        "submission_latency_ms":  {
+                                      "p50":  81.647,
+                                      "p95":  203.376,
+                                      "p99":  225.055,
+                                      "p100":  240.383
+                                  },
+        "observed_completion_latency_ms":  {
+                                               "p50":  1849.945,
+                                               "p95":  2663.925,
+                                               "p99":  2762.592,
+                                               "p100":  2816.22
+                                           },
+        "durable_execution_latency_ms":  {
+                                             "p50":  1647.351,
+                                             "p95":  2369.004,
+                                             "p99":  2454.35,
+                                             "p100":  2495.849
+                                         },
+        "errors_by_type":  {
+
+                           },
+        "first_errors":  [
+
+                         ],
+        "passed":  true
+    }
+]

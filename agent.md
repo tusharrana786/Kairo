@@ -41,3 +41,9 @@ The user chose Python for the engine and React for the frontend and dashboard. P
 The React dashboard source is in `dashboard/`. FastAPI serves its production build at `/dashboard/` when `dashboard/dist/` exists at startup. The API lists execution summaries, returns per-attempt logs, and supports retry and cancellation.
 
 Retry and cancellation serialize on the workflow row with worker transitions. Retry preserves attempt numbers and successful tasks and resets the retry budget for failed tasks. Cancellation closes active attempts, clears leases, and removes ready outbox entries via the existing trigger. Handler log writes check the active lease under the same workflow lock.
+
+## Phase 6
+
+[The verification guide](docs/phase-6.md) describes the full Compose stack, isolated integration suite, live worker crash drill, load methodology, and release gate. The fault-injection handler is loaded explicitly by the showcase runner in an independent worker process. Normal workers register only their normal task types.
+
+`GET /metrics` reports low-cardinality gauges from one PostgreSQL snapshot. `GET /healthz` checks access to the migrated database and the Redis broker. The release validation workflow publishes crash and load reports, metrics, and service logs.

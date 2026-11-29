@@ -1,0 +1,29 @@
+# HELP kairo_workflows Workflow executions retained in PostgreSQL.
+# TYPE kairo_workflows gauge
+kairo_workflows{status="pending"} 0
+kairo_workflows{status="running"} 0
+kairo_workflows{status="succeeded"} 641
+kairo_workflows{status="failed"} 0
+kairo_workflows{status="cancelled"} 0
+# HELP kairo_tasks Task executions retained in PostgreSQL.
+# TYPE kairo_tasks gauge
+kairo_tasks{status="blocked"} 0
+kairo_tasks{status="ready"} 0
+kairo_tasks{status="running"} 0
+kairo_tasks{status="succeeded"} 2564
+kairo_tasks{status="failed"} 0
+kairo_tasks{status="cancelled"} 0
+# HELP kairo_attempts Task attempts retained in PostgreSQL.
+# TYPE kairo_attempts gauge
+kairo_attempts{outcome="running"} 0
+kairo_attempts{outcome="succeeded"} 2564
+kairo_attempts{outcome="failed"} 0
+kairo_attempts{outcome="timed_out"} 0
+kairo_attempts{outcome="lease_expired"} 1
+kairo_attempts{outcome="cancelled"} 0
+# HELP kairo_outbox_pending Ready tasks awaiting a durable claim.
+# TYPE kairo_outbox_pending gauge
+kairo_outbox_pending 0
+# HELP kairo_outbox_due Unclaimed outbox entries eligible for publishing now.
+# TYPE kairo_outbox_due gauge
+kairo_outbox_due 0

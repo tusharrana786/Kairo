@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, St
 
 from .graph import InvalidGraph, Task
 from .execution import InvalidTransition, control_workflow
+from .metrics import router as metrics_router
 from .store import get_attempt_logs, get_workflow, list_workflows, submit_workflow
 
 def reject_null_character(value: str) -> str:
@@ -80,6 +81,7 @@ class TaskLog(BaseModel):
 
 
 app = FastAPI(title="Durable Workflow Engine")
+app.include_router(metrics_router)
 
 
 @app.post("/workflows", response_model=SubmittedWorkflow, status_code=201)

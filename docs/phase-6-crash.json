@@ -1,0 +1,24 @@
+{
+  "scenario": "worker exits after durable claim and before completion",
+  "workflow_id": "41e361c9-2b99-44b1-a767-fcc4d73e8d38",
+  "status": "succeeded",
+  "worker_exit_code": 42,
+  "seconds_between_attempt_starts": 31.847,
+  "seconds_from_observed_exit_to_observed_success": 32.635,
+  "attempts": {
+    "join": [
+      "succeeded"
+    ],
+    "left": [
+      "lease_expired",
+      "succeeded"
+    ],
+    "right": [
+      "succeeded"
+    ],
+    "start": [
+      "succeeded"
+    ]
+  },
+  "passed": true
+}

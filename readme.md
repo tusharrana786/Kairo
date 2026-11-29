@@ -2,6 +2,8 @@
 
 Build and run durable workflows as directed acyclic graphs (DAGs). The engine is written in Python. PostgreSQL stores execution state, Redis delivers runnable tasks to workers, and React powers the dashboard.
 
+The Phase 6 crash drill killed a worker after it claimed a branch. A replacement retried the branch, and the workflow succeeded 32.6 seconds after the observed exit. All three unaffected tasks completed with one attempt each. Across six load trials, Kairo completed all 600 workflows and their 2,400 tasks. [Reproduction steps and measured results](docs/phase-6.md)
+
 ## Phase 1
 
 Submit a workflow over HTTP and retrieve its execution graph by UUID. A submission creates one workflow execution, its tasks, and their dependency edges in a single PostgreSQL transaction. The workflow starts as `pending`. Root tasks start as `ready`, and tasks with prerequisites start as `blocked`.
@@ -41,6 +43,13 @@ Handlers can call `context.log("Loaded records")` to attach a message to their c
 The dashboard and control API run locally with no built-in authentication. To upgrade an existing deployment, stop the engine processes, run `python -m engine.store`, and start the updated processes.
 
 ## Run locally
+
+For the containerized release, start the API, built dashboard, scheduler, and two workers together. The [Phase 6 verification guide](docs/phase-6.md) covers the isolated tests, live worker-crash drill, load benchmarks, and metrics.
+
+```sh
+docker compose build api
+docker compose up -d --wait --scale worker=2 api scheduler worker
+```
 
 Use Python 3.11 or newer and Docker Compose. You can also use existing PostgreSQL and Redis services by setting `DATABASE_URL` and `REDIS_URL`. Run these PowerShell commands from the repository root.
 
@@ -125,14 +134,7 @@ Graph tests run without services. Set `TEST_DATABASE_URL` to a dedicated Postgre
 | 4 | Transactional outbox, atomic transitions, and concurrent schedulers | Concurrent schedulers recover unclaimed deliveries, and duplicate or stale messages cannot claim an attempt twice. |
 | 5 | Execution API, React dashboard, and task observability | A user can submit, inspect, retry, and cancel workflows, view the DAG, and read task attempts and logs. |
 
-okay now phase 6
-
-Testing and release
-
-Crash injection, load tests, metrics, Docker Compose, documentation, demo
-Reproducible engineering showcase with measurable results
-
-okay now  we need to keep this very thorough because you can't treat this lightly infact i think this is the most important phase even more important then development because this phase showcases our product and put it's apart from it's competetitors 
+| 6 | Release packaging, crash drills, load testing, and metrics | The Compose stack passes the isolated suite, demonstrates recovery under a real worker exit, and emits reproducible load and recovery reports. |
 
 
 

@@ -1,29 +1,105 @@
+x-engine: &engine
+  image: kairo-engine:local
+  build: .
+  init: true
+  environment: &engine-environment
+    DATABASE_URL: postgresql://workflow:workflow@postgres:5432/workflow
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
 services:
-  postgres:
-    image: postgres:16
+  migrate:
+    <<: *engine
+    command: ["python", "-m", "engine.store"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *engine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${KAIRO_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=5).close()"]
+      interval: 3s
+      timeout: 6s
+      retries: 15
+
+  scheduler:
+    <<: *engine
+    restart: unless-stopped
+    command: ["python", "-m", "engine.scheduler"]
+
+  worker:
+    <<: *engine
+    restart: unless-stopped
+    command: ["python", "-m", "engine.worker"]
+
+  showcase:
+    <<: *engine
+    profiles: ["tools"]
     environment:
+      <<: *engine-environment
+      KAIRO_API_URL: http://api:8000
+    depends_on: {}
+    command: ["python", "-m", "tools.showcase", "demo"]
+
+  test:
+    <<: *engine
+    profiles: ["tools"]
+    environment:
+      TEST_DATABASE_URL: postgresql://workflow:workflow@test-postgres:5432/workflow
+      TEST_REDIS_URL: redis://test-redis:6379/0
+    depends_on:
+      test-postgres:
+        condition: service_healthy
+      test-redis:
+        condition: service_healthy
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]
+
+  test-postgres:
+    image: &postgres-image postgres:16@sha256:40852951a80d9dfaf52a1eb1f75d477f3c379ee8b148a1f40b9fa14c56b6e8cc
+    profiles: ["tools"]
+    environment: &postgres-environment
       POSTGRES_USER: workflow
       POSTGRES_PASSWORD: workflow
       POSTGRES_DB: workflow
-    ports:
-      - "127.0.0.1:5432:5432"
-    healthcheck:
+    healthcheck: &postgres-health
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "workflow", "-d", "workflow"]
       interval: 2s
       timeout: 3s
       retries: 15
-    volumes:
-      - workflow_data:/var/lib/postgresql/data
+    tmpfs:
+      - /var/lib/postgresql/data
 
-  redis:
-    image: redis:7
-    ports:
-      - "127.0.0.1:6379:6379"
-    healthcheck:
+  test-redis:
+    image: &redis-image redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+    profiles: ["tools"]
+    healthcheck: &redis-health
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       timeout: 3s
       retries: 15
+
+  postgres:
+    image: *postgres-image
+    environment: *postgres-environment
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck: *postgres-health
+    volumes:
+      - workflow_data:/var/lib/postgresql/data
+
+  redis:
+    image: *redis-image
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck: *redis-health
 
 volumes:
   workflow_data:
