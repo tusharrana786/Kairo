@@ -51,7 +51,7 @@ def execute_next(
             raise ValueError("Expected a workflow ID, task key, and attempt number")
         raw_id, task_key, expected_attempt = payload
         if (not isinstance(raw_id, str) or not isinstance(task_key, str)
-                or type(expected_attempt) is not int or not 1 <= expected_attempt <= 20):
+                or type(expected_attempt) is not int or not 1 <= expected_attempt <= 2_147_483_647):
             raise ValueError("Invalid task delivery fields")
         workflow_id = UUID(raw_id)
     except ValueError:
@@ -65,13 +65,15 @@ def execute_next(
     deadline = time.monotonic() + task["timeout_seconds"]
     completed = Event()
     succeeded = False
+    error = None
 
     def run_handler() -> None:
-        nonlocal succeeded
+        nonlocal succeeded, error
         try:
             handlers[task_type](task["input"], context)
             succeeded = True
-        except Exception:
+        except Exception as exception:
+            error = f"{type(exception).__name__}: {exception}"
             logger.exception("Task %s/%s attempt %s failed", workflow_id, task_key, attempt)
         finally:
             completed.set()
@@ -91,7 +93,7 @@ def execute_next(
     # The database clock decides whether the attempt is still eligible to commit.
     while True:
         try:
-            finish_task(workflow_id, task_key, attempt=attempt, succeeded=succeeded)
+            finish_task(workflow_id, task_key, attempt=attempt, succeeded=succeeded, error=error)
             return True
         except psycopg.OperationalError:
             logger.exception("Could not record completion for %s/%s", workflow_id, task_key)

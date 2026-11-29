@@ -72,5 +72,28 @@ def get_workflow(workflow_id: UUID) -> dict | None:
         ).fetchone()
 
 
+def list_workflows(limit: int, offset: int) -> list[dict]:
+    with connect() as connection:
+        return connection.execute(
+            """SELECT id, name, status, created_at FROM workflow_executions
+               ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s""",
+            (limit, offset),
+        ).fetchall()
+
+
+def get_attempt_logs(workflow_id: UUID, task_key: str, attempt: int) -> list[dict] | None:
+    with connect() as connection:
+        row = connection.execute(
+            """SELECT ARRAY(
+                   SELECT jsonb_build_object('created_at', created_at, 'level', level, 'message', message)
+                   FROM task_logs WHERE (workflow_id, task_key, attempt) =
+                       (a.workflow_id, a.task_key, a.attempt) ORDER BY id
+               ) AS logs FROM task_attempts a
+               WHERE (a.workflow_id, a.task_key, a.attempt) = (%s, %s, %s)""",
+            (workflow_id, task_key, attempt),
+        ).fetchone()
+        return row["logs"] if row is not None else None
+
+
 if __name__ == "__main__":
     migrate()

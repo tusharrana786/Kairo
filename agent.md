@@ -36,6 +36,8 @@ The user chose Python for the engine and React for the frontend and dashboard. P
 2. Set `TEST_DATABASE_URL` and `TEST_REDIS_URL` to dedicated test services and rerun. The integration tests skip without their required variables.
 3. Bootstrap the API database with `python -m engine.store`, start the API, scheduler, and two workers, then submit the example in the README. Poll the execution until it reaches `succeeded`.
 
-## Next development milestone
+## Phase 5
 
-Phase 5 adds the React dashboard for execution lists, graph status, and attempt history.
+The React dashboard source is in `dashboard/`. FastAPI serves its production build at `/dashboard/` when `dashboard/dist/` exists at startup. The API lists execution summaries, returns per-attempt logs, and supports retry and cancellation.
+
+Retry and cancellation serialize on the workflow row with worker transitions. Retry preserves attempt numbers and successful tasks and resets the retry budget for failed tasks. Cancellation closes active attempts, clears leases, and removes ready outbox entries via the existing trigger. Handler log writes check the active lease under the same workflow lock.

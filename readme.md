@@ -1,6 +1,6 @@
 # Kairo
 
-Build and run durable workflows as directed acyclic graphs (DAGs). The engine is written in Python. PostgreSQL stores execution state, Redis delivers runnable tasks to workers, and React is planned for the dashboard.
+Build and run durable workflows as directed acyclic graphs (DAGs). The engine is written in Python. PostgreSQL stores execution state, Redis delivers runnable tasks to workers, and React powers the dashboard.
 
 ## Phase 1
 
@@ -28,6 +28,18 @@ Concurrent schedulers lock due outbox rows with `FOR UPDATE SKIP LOCKED` and pub
 
 To upgrade an existing deployment, stop old schedulers and workers and run `python -m engine.store` before starting the updated processes. The migration backfills ready tasks, including those in retry backoff. Updated workers discard legacy messages and the outbox supplies replacement deliveries.
 
+## Phase 5
+
+The dashboard shows execution history, a status-colored dependency graph, and task inputs, attempts, timestamps, and logs. It refreshes active views every few seconds. **New workflow** opens a JSON editor with a runnable branch-and-join example. Submitting it starts an execution using the same validation as the HTTP API.
+
+**Retry failed tasks** is available after an execution reaches `failed`. It gives each failed task a fresh attempt budget within the same execution. Successful tasks, prior attempts, logs, and task idempotency keys are preserved. Blocked descendants become eligible as the retried prerequisites succeed.
+
+**Cancel execution** closes active attempts and removes queued work from scheduling. Workers can still finish Python code or external writes already in progress. The engine rejects late completions and log writes from cancelled attempts.
+
+Handlers can call `context.log("Loaded records")` to attach a message to their current attempt. The optional `level` accepts `debug`, `info`, `warning`, or `error`. The worker also records handler exception messages when the attempt settles as failed. Each attempt stores up to 999 handler messages and a separate failure message, with up to 4,000 characters per entry. Standard output and the Python logging stream remain in the worker process. Avoid putting secrets into log messages or exceptions.
+
+The dashboard and control API run locally with no built-in authentication. To upgrade an existing deployment, stop the engine processes, run `python -m engine.store`, and start the updated processes.
+
 ## Run locally
 
 Use Python 3.11 or newer and Docker Compose. You can also use existing PostgreSQL and Redis services by setting `DATABASE_URL` and `REDIS_URL`. Run these PowerShell commands from the repository root.
@@ -42,6 +54,15 @@ $env:DATABASE_URL = 'postgresql://workflow:workflow@127.0.0.1:5432/workflow'
 ```
 
 Compose starts PostgreSQL 16 and stores its data in a named volume. The schema bootstrap runs separately from API startup. The local API exposes [interactive documentation](http://127.0.0.1:8000/docs).
+
+Build the dashboard with Node.js 20 or newer. Start or restart the API after building, then open [the dashboard](http://127.0.0.1:8000/dashboard/).
+
+```powershell
+Push-Location dashboard
+npm ci
+npm run build
+Pop-Location
+```
 
 Start the scheduler in another terminal and a worker in each of two more terminals. Set `DATABASE_URL` as above in each terminal. The scheduler and workers default to `REDIS_URL=redis://127.0.0.1:6379/0`.
 
@@ -78,7 +99,11 @@ Invoke-RestMethod "$api/workflows/$($run.id)" | ConvertTo-Json -Depth 8
 | Endpoint | Result |
 | --- | --- |
 | `POST /workflows` | Returns HTTP 201 with the execution UUID and `pending` status. Invalid payloads or DAGs return HTTP 422. |
+| `GET /workflows?limit=25&offset=0` | Returns execution summaries, newest first. |
 | `GET /workflows/{workflow_id}` | Returns the workflow, creation timestamp, tasks, inputs, and dependency keys. An unknown UUID returns HTTP 404. |
+| `GET /workflows/{workflow_id}/logs?task_key=fetch&attempt=1` | Returns chronological log entries for an attempt. An unknown attempt returns HTTP 404. |
+| `POST /workflows/{workflow_id}/retry` | Requeues failed tasks in a failed execution. Ineligible states return HTTP 409. |
+| `POST /workflows/{workflow_id}/cancel` | Cancels a pending or running execution. Repeating cancellation returns the cancelled state. Other terminal states return HTTP 409. |
 
 Task keys are unique within a workflow. Tasks can appear in any order in the submission. Duplicate edges, missing prerequisites, self-dependencies, and cycles are rejected. Omitted `depends_on` and `input` default to an empty list and object, respectively. Each successful submission creates a new execution UUID.
 
@@ -98,9 +123,16 @@ Graph tests run without services. Set `TEST_DATABASE_URL` to a dedicated Postgre
 | 2 | Redis scheduling, Python workers, and dependency transitions | Independent tasks can run concurrently, and a join becomes runnable after all prerequisites succeed. |
 | 3 | Attempt history, retries, timeouts, leases, task idempotency, and crash recovery | A replacement worker retries interrupted tasks and preserves committed progress. |
 | 4 | Transactional outbox, atomic transitions, and concurrent schedulers | Concurrent schedulers recover unclaimed deliveries, and duplicate or stale messages cannot claim an attempt twice. |
-| 5 | React dashboard for execution lists, graph status, and history | A user can follow a workflow and inspect task attempts and failures. |
+| 5 | Execution API, React dashboard, and task observability | A user can submit, inspect, retry, and cancel workflows, view the DAG, and read task attempts and logs. |
 
+okay now phase 6
 
+Testing and release
+
+Crash injection, load tests, metrics, Docker Compose, documentation, demo
+Reproducible engineering showcase with measurable results
+
+okay now  we need to keep this very thorough because you can't treat this lightly infact i think this is the most important phase even more important then development because this phase showcases our product and put it's apart from it's competetitors 
 
 
 

@@ -2,3 +2,6 @@
 __pycache__/
 .pytest_cache/
 .env
+.npm-cache/
+dashboard/node_modules/
+dashboard/dist/

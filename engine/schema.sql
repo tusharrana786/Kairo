@@ -95,3 +95,33 @@ FROM task_executions WHERE status = 'ready'
 ON CONFLICT (workflow_id, task_key) DO NOTHING;
 
 ALTER TABLE task_executions DROP COLUMN IF EXISTS redis_dispatch_after;
+
+ALTER TABLE workflow_executions DROP CONSTRAINT IF EXISTS workflow_executions_status_check;
+ALTER TABLE workflow_executions ADD CONSTRAINT workflow_executions_status_check
+    CHECK (status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled'));
+ALTER TABLE task_executions DROP CONSTRAINT IF EXISTS task_executions_status_check;
+ALTER TABLE task_executions ADD CONSTRAINT task_executions_status_check
+    CHECK (status IN ('blocked', 'ready', 'running', 'succeeded', 'failed', 'cancelled'));
+ALTER TABLE task_attempts DROP CONSTRAINT IF EXISTS task_attempts_outcome_check;
+ALTER TABLE task_attempts ADD CONSTRAINT task_attempts_outcome_check
+    CHECK (outcome IN ('succeeded', 'failed', 'timed_out', 'lease_expired', 'cancelled'));
+
+ALTER TABLE task_executions ADD COLUMN IF NOT EXISTS retry_base integer NOT NULL DEFAULT 0;
+
+CREATE INDEX IF NOT EXISTS workflow_executions_history
+    ON workflow_executions (created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS task_logs (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    workflow_id uuid NOT NULL,
+    task_key text NOT NULL,
+    attempt integer NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    level text NOT NULL CHECK (level IN ('debug', 'info', 'warning', 'error')),
+    message text NOT NULL,
+    FOREIGN KEY (workflow_id, task_key, attempt)
+        REFERENCES task_attempts (workflow_id, task_key, attempt) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS task_logs_by_attempt
+    ON task_logs (workflow_id, task_key, attempt, id);

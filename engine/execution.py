@@ -55,11 +55,13 @@ def renew_lease(workflow_id: UUID, task_key: str, attempt: int) -> bool:
         return bool(result.rowcount)
 
 
-def finish_task(workflow_id: UUID, task_key: str, *, attempt: int, succeeded: bool) -> bool:
+def finish_task(workflow_id: UUID, task_key: str, *, attempt: int, succeeded: bool,
+                error: str | None = None) -> bool:
     with connect() as connection:
         lock_workflow(connection, workflow_id)
         return settle_attempt(
-            connection, workflow_id, task_key, attempt, "succeeded" if succeeded else "failed"
+            connection, workflow_id, task_key, attempt, "succeeded" if succeeded else "failed",
+            error,
         )
 
 
@@ -86,9 +88,9 @@ def recover_expired_tasks() -> int:
 
 
 def settle_attempt(connection, workflow_id: UUID, task_key: str, attempt: int,
-                   reported_outcome: str | None) -> bool:
+                   reported_outcome: str | None, error: str | None = None) -> bool:
     task = connection.execute(
-        """SELECT max_attempts, CASE
+        """SELECT max_attempts, retry_base, CASE
                    WHEN lease_until > statement_timestamp() THEN %s
                    WHEN deadline = lease_until THEN 'timed_out'
                    ELSE 'lease_expired'
@@ -101,8 +103,9 @@ def settle_attempt(connection, workflow_id: UUID, task_key: str, attempt: int,
         return False
     outcome = task["outcome"]
     succeeded = outcome == "succeeded"
-    retry = not succeeded and attempt < task["max_attempts"]
-    delay = min(60, 2 ** (attempt - 1)) if retry else 0
+    cycle_attempt = attempt - task["retry_base"]
+    retry = not succeeded and cycle_attempt < task["max_attempts"]
+    delay = min(60, 2 ** (cycle_attempt - 1)) if retry else 0
     status = "succeeded" if succeeded else "failed"
     if retry:
         status = "ready"
@@ -117,10 +120,78 @@ def settle_attempt(connection, workflow_id: UUID, task_key: str, attempt: int,
            WHERE workflow_id = %s AND task_key = %s AND attempt = %s""",
         (outcome, workflow_id, task_key, attempt),
     )
+    if outcome == "failed" and error:
+        insert_log(connection, workflow_id, task_key, attempt, "error", error)
     if retry:
         return True
     update_dependents_and_workflow(connection, workflow_id, task_key, succeeded)
     return True
+
+
+def insert_log(connection, workflow_id, task_key, attempt, level, message) -> None:
+    connection.execute(
+        """INSERT INTO task_logs (workflow_id, task_key, attempt, level, message)
+           VALUES (%s, %s, %s, %s, %s)""",
+        (workflow_id, task_key, attempt, level, message.replace("\0", "\uFFFD")[:4000]),
+    )
+
+
+def log_task(workflow_id: UUID, task_key: str, attempt: int, level: str, message: str) -> None:
+    if level not in {"debug", "info", "warning", "error"}:
+        raise ValueError("Invalid task log level")
+    with connect() as connection:
+        lock_workflow(connection, workflow_id)
+        active = connection.execute(
+            """SELECT 1 FROM task_executions WHERE workflow_id = %s AND task_key = %s
+               AND attempt = %s AND status = 'running' AND lease_until > statement_timestamp()
+               AND (SELECT count(*) FROM task_logs
+                    WHERE workflow_id = %s AND task_key = %s AND attempt = %s) < 999""",
+            (workflow_id, task_key, attempt, workflow_id, task_key, attempt),
+        ).fetchone()
+        if active:
+            insert_log(connection, workflow_id, task_key, attempt, level, message)
+
+
+class InvalidTransition(ValueError):
+    pass
+
+
+def control_workflow(workflow_id: UUID, action: str) -> dict | None:
+    with connect() as connection:
+        workflow = connection.execute(
+            "SELECT id, status FROM workflow_executions WHERE id = %s FOR UPDATE", (workflow_id,),
+        ).fetchone()
+        if workflow is None:
+            return None
+        status = workflow["status"]
+        if action == "cancel":
+            if status == "cancelled":
+                return workflow
+            if status not in {"pending", "running"}:
+                raise InvalidTransition("Only pending or running workflows can be cancelled")
+            connection.execute(
+                """UPDATE task_attempts SET outcome = 'cancelled', finished_at = statement_timestamp()
+                   WHERE workflow_id = %s AND finished_at IS NULL""", (workflow_id,),
+            )
+            connection.execute(
+                """UPDATE task_executions SET status = 'cancelled', lease_until = NULL, deadline = NULL
+                   WHERE workflow_id = %s AND status IN ('blocked', 'ready', 'running')""",
+                (workflow_id,),
+            )
+            status = "cancelled"
+        else:
+            if status != "failed":
+                raise InvalidTransition("Only failed workflows can be retried")
+            connection.execute(
+                """UPDATE task_executions SET status = 'ready', retry_base = attempt,
+                       available_at = statement_timestamp()
+                   WHERE workflow_id = %s AND status = 'failed'""", (workflow_id,),
+            )
+            status = "pending"
+        return connection.execute(
+            "UPDATE workflow_executions SET status = %s WHERE id = %s RETURNING id, status",
+            (status, workflow_id),
+        ).fetchone()
 
 
 def update_dependents_and_workflow(connection, workflow_id: UUID, task_key: str,
